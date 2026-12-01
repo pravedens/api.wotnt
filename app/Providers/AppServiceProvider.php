@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Passkeys\Events\PasskeyRegistered;
+use App\Models\Event as EventModel;
+use App\Policies\EventPolicy;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -91,5 +93,7 @@ class AppServiceProvider extends ServiceProvider
                 ])->save();
             }
         });
+
+        Gate::policy(EventModel::class, EventPolicy::class);
     }
 }

@@ -12,6 +12,7 @@ use App\Services\DailyVerseService;
 use App\Http\Controllers\Api\DailyVerseController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\EventController;
 
 Route::get('/homepage', [HomepageController::class, 'index']);
 
@@ -65,3 +66,8 @@ Route::get('/daily-verse', function (DailyVerseService $service) {
 });
 
 Route::get('/daily-verse', DailyVerseController::class);
+
+Route::get('/events', [EventController::class, 'index']);
+Route::get('/events/{event:slug}', [EventController::class, 'show']);
+Route::post('/events/{event:slug}/attend', [EventController::class, 'attend'])
+    ->middleware('auth:sanctum');

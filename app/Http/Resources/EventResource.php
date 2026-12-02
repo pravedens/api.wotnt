@@ -26,6 +26,7 @@ class EventResource extends JsonResource
             'is_public' => $this->is_public,
             'attendees_count' => $this->attendees->count(),
             'is_attending' => $isAttending,
+            'is_past' => $this->isPast(), //прошедшее событие
         ];
     }
 }

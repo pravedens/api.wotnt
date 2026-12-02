@@ -26,11 +26,11 @@ class EventController extends Controller
             // Учитываем многодневные события
             $query->where(function ($q) use ($start, $end) {
                 $q->whereBetween('start_time', [$start, $end])
-                  ->orWhereBetween('end_time', [$start, $end])
-                  ->orWhere(function ($inner) use ($start, $end) {
-                      $inner->where('start_time', '<=', $start)
+                    ->orWhereBetween('end_time', [$start, $end])
+                    ->orWhere(function ($inner) use ($start, $end) {
+                        $inner->where('start_time', '<=', $start)
                             ->where('end_time', '>=', $end);
-                  });
+                    });
             });
         }
 
@@ -41,6 +41,17 @@ class EventController extends Controller
 
     public function show(Request $request, Event $event): EventResource
     {
+        $user = $request->user();
+        $isAdminOrRedactor = $user && (
+            $user->hasRole('super_admin') ||
+            $user->hasRole('redactorEvents')
+        );
+
+        // 👇 Если событие прошедшее, и это не админ/редактор — запрещаем
+        if ($event->isPast() && ! $isAdminOrRedactor) {
+            abort(403, 'Это событие уже прошло, и вы не можете его просмотреть.');
+        }
+
         if (Gate::denies('view', $event)) {
             abort(403, 'У вас нет прав на просмотр этого события.');
         }
@@ -66,19 +77,40 @@ class EventController extends Controller
 
     private function filterVisibleEvents(Builder $query, ?User $user): Builder
     {
-        if ($user && $user->hasRole('super_admin')) {
+        // 1. Проверяем, является ли пользователь админом или редактором событий
+        $isAdminOrRedactor = $user && (
+            $user->hasRole('super_admin') ||
+            $user->hasRole('redactorEvents')
+        );
+
+        // 2. Если это админ/редактор — он видит ВСЁ (и прошедшие, и приватные)
+        if ($isAdminOrRedactor) {
             return $query;
         }
 
+        // 3. Для всех остальных (гостей и обычных пользователей) скрываем прошедшие события
+        $query->where(function ($q) {
+            // Событие не закончилось (end_time в будущем) ИЛИ нет end_time и start_time в будущем
+            $q->where('end_time', '>=', now())
+                ->orWhere(function ($sub) {
+                    $sub->whereNull('end_time')
+                        ->where('start_time', '>=', now());
+                });
+        });
+
+        // 4. Применяем фильтр приватности (как было раньше)
         return $query->where(function ($q) use ($user) {
+            // Публичные события
             $q->where('is_public', true);
 
+            // Приватные события (только для авторизованных)
             if ($user) {
                 $userRoles = $user->getRoleNames()->toArray();
 
                 $q->orWhere(function ($sub) use ($user, $userRoles) {
                     $sub->where('is_public', false);
 
+                    // Проверка ролей через JSON_OVERLAPS
                     $sub->where(function ($roleQ) use ($userRoles) {
                         $roleQ->whereNull('allowed_roles');
                         if (! empty($userRoles)) {
@@ -86,6 +118,7 @@ class EventController extends Controller
                         }
                     });
 
+                    // Проверка пола
                     $sub->where(function ($genderQ) use ($user) {
                         $genderQ->whereNull('allowed_genders')
                             ->orWhereJsonContains('allowed_genders', $user->gender);

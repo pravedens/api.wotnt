@@ -28,17 +28,24 @@ class Event extends Model
     ];
 
     protected static function booted(): void
-{
-    static::creating(function (Event $event) {
-        if (empty($event->slug)) {
-            $event->slug = Str::slug($event->title) . '-' . Str::random(5);
-        }
-        if (empty($event->color)) {
-            // Генерируем цвет из случайной строки
-            $event->color = '#' . substr(Str::random(6), 0, 6);
-        }
-    });
-}
+    {
+        static::creating(function (Event $event) {
+            if (empty($event->slug)) {
+                $event->slug = Str::slug($event->title).'-'.Str::random(5);
+            }
+            if (empty($event->color)) {
+                // Генерируем цвет из случайной строки
+                $event->color = '#'.substr(Str::random(6), 0, 6);
+            }
+        });
+    }
+
+    public function isPast(): bool
+    {
+        $end = $this->end_time ?? $this->start_time;
+
+        return $end !== null && $end->isPast();
+    }
 
     public function attendees(): BelongsToMany
     {
@@ -63,7 +70,8 @@ class Event extends Model
 
                 // Иначе собираем вручную из конфига
                 $baseUrl = config('filesystems.disks.yandex.url');
-                return $baseUrl ? rtrim($baseUrl, '/') . '/' . ltrim($this->thumbnail, '/') : null;
+
+                return $baseUrl ? rtrim($baseUrl, '/').'/'.ltrim($this->thumbnail, '/') : null;
             },
         );
     }

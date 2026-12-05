@@ -22,15 +22,17 @@ use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\PasskeyAuthenticatable;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
+use NotificationChannels\WebPush\HasPushSubscriptions;
 
 #[Fillable(['name', 'email', 'password', 'last_name', 'middle_name', 'phone', 'city', 'church_name',
     'birth_date', 'about', 'marital_status', 'gender',
     'avatar_path', 'consent_pd', 'consent_pd_at', 'consent_pd_ip', 'is_deceased', 'death_date', 'funeral_date',
+    'notify_events_email', 'notify_events_push',
 ])]
 #[Hidden(['password', 'remember_token', 'consent_pd_ip'])]
 class User extends Authenticatable implements FilamentUser, HasAppAuthentication, HasAppAuthenticationRecovery, MustVerifyEmail, PasskeyUser
 {
-    use HasApiTokens, HasFactory, HasRoles, HasStorageUrls, InteractsWithAppAuthentication, InteractsWithAppAuthenticationRecovery, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
+    use HasPushSubscriptions, HasApiTokens, HasFactory, HasRoles, HasStorageUrls, InteractsWithAppAuthentication, InteractsWithAppAuthenticationRecovery, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
 
     /**
      * Get the attributes that should be cast.
@@ -50,6 +52,8 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'funeral_date' => 'date',
             'app_authentication_secret' => 'encrypted',
             'app_authentication_recovery_codes' => 'encrypted:array',
+            'notify_events_email' => 'boolean',
+            'notify_events_push' => 'boolean',
         ];
     }
 

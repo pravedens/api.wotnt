@@ -9,6 +9,7 @@ use Filament\Tables\Table;
 class AttendeesRelationManager extends RelationManager
 {
     protected static string $relationship = 'attendees';
+
     protected static ?string $title = 'Кто будет на событии';
 
     public function table(Table $table): Table
@@ -28,6 +29,6 @@ class AttendeesRelationManager extends RelationManager
                     ->dateTime()
                     ->sortable(),
             ])
-            ->defaultSort('pivot.created_at', 'desc');
+            ->defaultSort('event_attendances.created_at', 'desc');
     }
 }

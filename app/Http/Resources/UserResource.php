@@ -43,6 +43,8 @@ class UserResource extends JsonResource
             'consent_pd' => $this->consent_pd,
             'can_upload_avatar' => $this->can_upload_avatar,
             'is_deceased' => (bool) $this->is_deceased,
+            'notify_events_email' => $this->notify_events_email,
+            'notify_events_push' => $this->notify_events_push,
         ];
     }
 

@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\DailyVerseController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\EventController;
+use App\Http\Controllers\Api\NotificationSettingsController;
 
 Route::get('/homepage', [HomepageController::class, 'index']);
 
@@ -69,5 +70,29 @@ Route::get('/daily-verse', DailyVerseController::class);
 
 Route::get('/events', [EventController::class, 'index']);
 Route::get('/events/{event:slug}', [EventController::class, 'show']);
-Route::post('/events/{event:slug}/attend', [EventController::class, 'attend'])
+Route::post('/events/{event}/attend', [EventController::class, 'attend'])
     ->middleware('auth:sanctum');
+
+    // --- Уведомления ---
+Route::middleware(['auth:sanctum', 'verified', 'consent'])->group(function () {
+    // Сохранение настроек (email/push) и подписки
+    Route::put('/user/notification-settings', [NotificationSettingsController::class, 'update']);
+
+    // Получение списка уведомлений (для колокольчика)
+    Route::get('/user/notifications', function (Request $request) {
+        return $request->user()->notifications()->paginate(20);
+    });
+
+    // Отметить уведомление как прочитанное
+    Route::post('/user/notifications/{id}/read', function (Request $request, $id) {
+        $notification = $request->user()->notifications()->findOrFail($id);
+        $notification->markAsRead();
+        return response()->json(['success' => true]);
+    });
+
+    // Отметить все как прочитанные
+    Route::post('/user/notifications/read-all', function (Request $request) {
+        $request->user()->unreadNotifications->markAsRead();
+        return response()->json(['success' => true]);
+    });
+});

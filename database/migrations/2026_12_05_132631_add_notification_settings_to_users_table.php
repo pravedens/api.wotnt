@@ -11,8 +11,9 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('events', function (Blueprint $table) {
-            //
+        Schema::table('users', function (Blueprint $table) {
+            $table->boolean('notify_events_email')->default(false)->after('consent_pd_ip');
+            $table->boolean('notify_events_push')->default(false)->after('notify_events_email');
         });
     }
 
@@ -21,7 +22,7 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::table('events', function (Blueprint $table) {
+        Schema::table('users', function (Blueprint $table) {
             //
         });
     }

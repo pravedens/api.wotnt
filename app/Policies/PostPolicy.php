@@ -1,99 +1,75 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Policies;
 
+use Illuminate\Foundation\Auth\User as AuthUser;
 use App\Models\Post;
-use App\Models\User;
-use Illuminate\Auth\Access\Response;
+use Illuminate\Auth\Access\HandlesAuthorization;
 
 class PostPolicy
 {
-    /**
-     * Determine whether the user can view any models.
-     */
-    public function viewAny(User $user): bool
+    use HandlesAuthorization;
+    
+    public function viewAny(AuthUser $authUser): bool
     {
-        return false;
+        return $authUser->can('ViewAny:Post');
     }
 
-    /**
-     * Determine whether the user can view the model.
-     */
-    public function view(User $user, Post $post): Response
+    public function view(AuthUser $authUser, Post $post): bool
     {
-        return $this->viewVideo($user, $post);
+        return $authUser->can('View:Post');
     }
 
-    /**
-     * Determine whether the user can create models.
-     */
-    public function create(User $user): bool
+    public function create(AuthUser $authUser): bool
     {
-        return false;
+        return $authUser->can('Create:Post');
     }
 
-    /**
-     * Determine whether the user can update the model.
-     */
-    public function update(User $user, Post $post): bool
+    public function update(AuthUser $authUser, Post $post): bool
     {
-        return false;
+        return $authUser->can('Update:Post');
     }
 
-    /**
-     * Determine whether the user can delete the model.
-     */
-    public function delete(User $user, Post $post): bool
+    public function delete(AuthUser $authUser, Post $post): bool
     {
-        return false;
+        return $authUser->can('Delete:Post');
     }
 
-    /**
-     * Determine whether the user can restore the model.
-     */
-    public function restore(User $user, Post $post): bool
+    public function deleteAny(AuthUser $authUser): bool
     {
-        return false;
+        return $authUser->can('DeleteAny:Post');
     }
 
-    /**
-     * Determine whether the user can permanently delete the model.
-     */
-    public function forceDelete(User $user, Post $post): bool
+    public function restore(AuthUser $authUser, Post $post): bool
     {
-        return false;
+        return $authUser->can('Restore:Post');
     }
 
-    public function viewVideo(?User $user, Post $post): Response
+    public function forceDelete(AuthUser $authUser, Post $post): bool
     {
-        // 1. Супер-админ видит всё
-        if ($user && $user->hasRole('super_admin')) {
-            return Response::allow();
-        }
-
-        if ($post->video_public) {
-            return Response::allow();
-        }
-
-        if (! $user) {
-            return Response::deny('Видео доступно только авторизованным пользователям.');
-        }
-
-        // Проверка ролей (Spatie)
-        $allowedRoles = $post->video_allowed_roles ?? [];
-        if (! empty($allowedRoles)) {
-            $userRoles = $user->getRoleNames()->toArray();
-            if (empty(array_intersect($userRoles, $allowedRoles))) {
-                return Response::deny('У вас нет роли, которая может смотреть это видео.');
-            }
-        }
-
-        // Проверка пола
-        $allowedGenders = $post->video_allowed_genders ?? [];
-        if (! empty($allowedGenders) && ! in_array($user->gender, $allowedGenders, true)) {
-            return Response::deny('Просмотр этого видео разрешён только определённому полу.');
-        }
-
-        return Response::allow();
+        return $authUser->can('ForceDelete:Post');
     }
+
+    public function forceDeleteAny(AuthUser $authUser): bool
+    {
+        return $authUser->can('ForceDeleteAny:Post');
+    }
+
+    public function restoreAny(AuthUser $authUser): bool
+    {
+        return $authUser->can('RestoreAny:Post');
+    }
+
+    public function replicate(AuthUser $authUser, Post $post): bool
+    {
+        return $authUser->can('Replicate:Post');
+    }
+
+    public function reorder(AuthUser $authUser): bool
+    {
+        return $authUser->can('Reorder:Post');
+    }
+
 }

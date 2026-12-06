@@ -90,8 +90,8 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
 
     public function canAccessPanel(Panel $panel): bool
     {
-        // Разрешаем доступ только пользователям с ролью super_admin
-        return $this->hasRole(['super_admin']);
+        // Разрешаем доступ только пользователям с ролями
+        return $this->hasRole(['super_admin', 'redactorEvents']);
     }
 
     public function getAppAuthenticationSecret(): ?string

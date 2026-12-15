@@ -36,8 +36,6 @@ class EditEvent extends EditRecord
                         ->success()
                         ->send();
 
-                    // Обновляем страницу, чтобы кнопка исчезла
-                    $this->redirect(static::getUrl(['record' => $this->record]));
                 }),
         ];
     }

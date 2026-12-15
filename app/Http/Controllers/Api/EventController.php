@@ -47,9 +47,14 @@ class EventController extends Controller
             $user->hasRole('redactorEvents')
         );
 
-        // 👇 Если событие прошедшее, и это не админ/редактор — запрещаем
+        // Если событие прошедшее, и это не админ/редактор — запрещаем
         if ($event->isPast() && ! $isAdminOrRedactor) {
             abort(403, 'Это событие уже прошло, и вы не можете его просмотреть.');
+        }
+
+        // Если событие отменено, и это не админ/редактор — запрещаем
+        if ($event->status === 'cancelled' && ! $isAdminOrRedactor) {
+            abort(403, 'Это событие было отменено.');
         }
 
         if (Gate::denies('view', $event)) {
@@ -65,6 +70,11 @@ class EventController extends Controller
 
         if (Gate::denies('attend', $event)) {
             return response()->json(['message' => 'Только участники могут записываться.'], 403);
+        }
+
+        // Нельзя записаться на отменённое событие
+        if ($event->status === 'cancelled') {
+            return response()->json(['message' => 'Это событие отменено.'], 403);
         }
 
         $event->attendees()->syncWithoutDetaching([$user->id]);
@@ -83,14 +93,16 @@ class EventController extends Controller
             $user->hasRole('redactorEvents')
         );
 
-        // 2. Если это админ/редактор — он видит ВСЁ (и прошедшие, и приватные)
+        // 2. Если это админ/редактор — он видит ВСЁ (и прошедшие, и приватные, и отменённые)
         if ($isAdminOrRedactor) {
             return $query;
         }
 
-        // 3. Для всех остальных (гостей и обычных пользователей) скрываем прошедшие события
+        // 3. Скрываем отменённые события от всех остальных
+        $query->where('status', 'active');
+
+        // 4. Для всех остальных (гостей и обычных пользователей) скрываем прошедшие события
         $query->where(function ($q) {
-            // Событие не закончилось (end_time в будущем) ИЛИ нет end_time и start_time в будущем
             $q->where('end_time', '>=', now())
                 ->orWhere(function ($sub) {
                     $sub->whereNull('end_time')
@@ -98,7 +110,7 @@ class EventController extends Controller
                 });
         });
 
-        // 4. Применяем фильтр приватности (как было раньше)
+        // 5. Применяем фильтр приватности
         return $query->where(function ($q) use ($user) {
             // Публичные события
             $q->where('is_public', true);

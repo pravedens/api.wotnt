@@ -2,10 +2,13 @@
 
 namespace App\Filament\Resources\Events\Tables;
 
+use App\Notifications\EventReminder; // <-- Используем существующий класс
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
-use Filament\Actions\DeleteAction;
+use Filament\Notifications\Notification;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -47,6 +50,25 @@ class EventsTable
             ->defaultSort('start_time', 'desc')
             ->recordActions([
                 EditAction::make(),
+                Action::make('cancel')
+                    ->label('Снять с публикации')
+                    ->icon('heroicon-o-x-circle')
+                    ->color('danger')
+                    ->requiresConfirmation()
+                    ->visible(fn ($record) => $record && $record->status == 'active')
+                    ->action(function ($record) {
+                        $record->update(['status' => 'cancelled']);
+
+                        // Отправляем уведомление всем, кто нажал "Я буду"
+                        foreach ($record->attendees as $user) {
+                            $user->notify(new EventReminder($record, 'cancelled'));
+                        }
+
+                        Notification::make()
+                            ->title('Событие снято с публикации')
+                            ->success()
+                            ->send();
+                    }),
                 DeleteAction::make(),
             ])
             ->toolbarActions([

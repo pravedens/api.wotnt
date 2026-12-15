@@ -24,9 +24,10 @@ class EventResource extends JsonResource
             'image_url' => $this->image_url,
             'color' => $this->color,
             'is_public' => $this->is_public,
+            'status' => $this->status == 'cancelled' ? 'cancelled' : 'active',
             'attendees_count' => $this->attendees->count(),
             'is_attending' => $isAttending,
-            'is_past' => $this->isPast(), //прошедшее событие
+            'is_past' => $this->isPast(),
         ];
     }
 }

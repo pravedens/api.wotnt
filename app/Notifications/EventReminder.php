@@ -13,16 +13,16 @@ class EventReminder extends Notification
 {
     use Queueable;
 
+    /**
+     * @param Event $event
+     * @param string $type  'day', 'hours', 'cancelled', 'rescheduled'
+     */
     public function __construct(public Event $event, public string $type) {}
 
-    /**
-     * Определяем каналы доставки.
-     */
     public function via($notifiable): array
     {
-        $channels = ['database', 'mail']; // Письмо и колокольчик на сайте
+        $channels = ['database', 'mail'];
 
-        // Добавляем пуш, если у пользователя есть подписка
         if ($notifiable->pushSubscriptions()->exists()) {
             $channels[] = WebPushChannel::class;
         }
@@ -30,49 +30,70 @@ class EventReminder extends Notification
         return $channels;
     }
 
-    /**
-     * Данные для «колокольчика» (база данных).
-     */
     public function toArray($notifiable): array
     {
-        $label = $this->type === 'day' ? 'завтра' : 'через 2 часа';
+        $message = $this->getMessage();
         return [
             'event_id' => $this->event->id,
             'slug' => $this->event->slug,
             'title' => $this->event->title,
             'start_time' => $this->event->start_time->toIso8601String(),
             'type' => $this->type,
-            'message' => "Напоминание: {$this->event->title} {$label}",
+            'message' => $message,
         ];
     }
 
-    /**
-     * Письмо на почту.
-     */
     public function toMail($notifiable): MailMessage
     {
-        $label = $this->type === 'day' ? 'завтра' : 'через 2 часа';
+        $subject = $this->getSubject();
+        $message = (new MailMessage)
+            ->subject($subject)
+            ->line($this->getMessage());
 
-        return (new MailMessage)
-            ->subject("Напоминание: {$this->event->title} {$label}")
-            ->line("Событие «{$this->event->title}» начнётся {$label}.")
-            ->line("Начало: {$this->event->start_time->format('d.m.Y H:i')}")
-            ->line("Место: {$this->event->location}")
-            ->action('Открыть событие', url("/events/{$this->event->slug}"));
+        // Добавляем детали, если это не отмена
+        if ($this->type !== 'cancelled') {
+            $message->line("Начало: {$this->event->start_time->format('d.m.Y H:i')}");
+            $message->line("Место: {$this->event->location}");
+        }
+
+        return $message->action('Открыть событие', url("/events/{$this->event->slug}"));
+    }
+
+    public function toWebPush($notifiable, $notification)
+    {
+        return (new WebPushMessage)
+            ->title($this->getSubject())
+            ->body($this->getMessage())
+            ->icon('/icons/icon-192x192.png')
+            ->action('Открыть', url("/events/{$this->event->slug}"))
+            ->data(['url' => url("/events/{$this->event->slug}")]);
     }
 
     /**
-     * Web Push уведомление (всплывающее окно браузера).
+     * Возвращает тему для письма и пуша в зависимости от типа
      */
-    public function toWebPush($notifiable, $notification)
+    protected function getSubject(): string
     {
-        $label = $this->type === 'day' ? 'завтра' : 'через 2 часа';
+        return match ($this->type) {
+            'day' => "Напоминание: {$this->event->title} завтра",
+            'hours' => "Напоминание: {$this->event->title} через 2 часа",
+            'cancelled' => "Событие отменено: {$this->event->title}",
+            'rescheduled' => "Событие перенесено: {$this->event->title}",
+            default => "Событие: {$this->event->title}",
+        };
+    }
 
-        return (new WebPushMessage)
-            ->title("Напоминание: {$this->event->title}")
-            ->body("Событие начнётся {$label}. Не забудьте!")
-            ->icon('/icons/icon-192x192.png') // Путь к иконке на фронтенде
-            ->action('Открыть', url("/events/{$this->event->slug}"))
-            ->data(['url' => url("/events/{$this->event->slug}")]);
+    /**
+     * Возвращает текст сообщения в зависимости от типа
+     */
+    protected function getMessage(): string
+    {
+        return match ($this->type) {
+            'day' => "Событие «{$this->event->title}» начнётся завтра.",
+            'hours' => "Событие «{$this->event->title}» начнётся через 2 часа.",
+            'cancelled' => "Событие «{$this->event->title}» было отменено.",
+            'rescheduled' => "Событие «{$this->event->title}» было перенесено на новую дату.",
+            default => "Событие «{$this->event->title}».",
+        };
     }
 }

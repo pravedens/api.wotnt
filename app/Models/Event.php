@@ -16,7 +16,7 @@ class Event extends Model
     protected $fillable = [
         'title', 'slug', 'description', 'content',
         'start_time', 'end_time', 'location', 'thumbnail', 'color',
-        'is_public', 'allowed_roles', 'allowed_genders',
+        'is_public', 'allowed_roles', 'allowed_genders', 'status',
     ];
 
     protected $casts = [

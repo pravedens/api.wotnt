@@ -139,4 +139,29 @@ class EventController extends Controller
             }
         });
     }
+
+    public function upcoming(Request $request): AnonymousResourceCollection
+    {
+        $limit = (int) $request->input('limit', 10);
+        $limit = max(1, min($limit, 30));
+
+        $now = now();
+
+        $events = Event::query()
+            ->where('is_public', true)
+            ->where('status', 'active')
+            // событие ещё не закончилось
+            ->where(function ($q) use ($now) {
+                $q->where('end_time', '>=', $now)
+                    ->orWhere(function ($sub) use ($now) {
+                        $sub->whereNull('end_time')
+                            ->where('start_time', '>=', $now);
+                    });
+            })
+            ->orderBy('start_time')
+            ->limit($limit)
+            ->get();
+
+        return EventResource::collection($events);
+    }
 }

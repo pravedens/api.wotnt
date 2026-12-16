@@ -69,6 +69,7 @@ Route::get('/daily-verse', function (DailyVerseService $service) {
 Route::get('/daily-verse', DailyVerseController::class);
 
 Route::get('/events', [EventController::class, 'index']);
+Route::get('/events/upcoming', [EventController::class, 'upcoming']);
 Route::get('/events/{event:slug}', [EventController::class, 'show']);
 Route::post('/events/{event}/attend', [EventController::class, 'attend'])
     ->middleware('auth:sanctum');

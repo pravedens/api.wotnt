@@ -14,6 +14,10 @@ use Illuminate\Validation\Rules\Password;
 use Laravel\Passkeys\Events\PasskeyRegistered;
 use App\Models\Event as EventModel;
 use App\Policies\EventPolicy;
+use App\Models\CourseTopic;
+use App\Models\CourseLesson;
+use App\Policies\CourseTopicPolicy;
+use App\Policies\CourseLessonPolicy;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -95,5 +99,8 @@ class AppServiceProvider extends ServiceProvider
         });
 
         Gate::policy(EventModel::class, EventPolicy::class);
+
+        Gate::policy(CourseTopic::class, CourseTopicPolicy::class);
+        Gate::policy(CourseLesson::class, CourseLessonPolicy::class);
     }
 }

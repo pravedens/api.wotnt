@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasStorageUrls;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -9,6 +11,8 @@ use Illuminate\Support\Str;
 
 class Course extends Model
 {
+    use HasStorageUrls;
+
     protected $fillable = [
         'title', 'slug', 'description', 'thumbnail', 'status', 'created_by',
     ];
@@ -17,9 +21,16 @@ class Course extends Model
     {
         static::creating(function (Course $course) {
             if (empty($course->slug)) {
-                $course->slug = Str::slug($course->title) . '-' . Str::random(5);
+                $course->slug = Str::slug($course->title).'-'.Str::random(5);
             }
         });
+    }
+
+    protected function thumbnailUrl(): Attribute
+    {
+        return Attribute::make(
+            get: fn () => $this->storageUrl($this->thumbnail),
+        );
     }
 
     public function topics(): HasMany

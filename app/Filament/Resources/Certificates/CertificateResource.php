@@ -2,11 +2,8 @@
 
 namespace App\Filament\Resources\Certificates;
 
-use App\Filament\Resources\Certificates\Pages\CreateCertificate;
-use App\Filament\Resources\Certificates\Pages\EditCertificate;
 use App\Filament\Resources\Certificates\Pages\ListCertificates;
 use App\Filament\Resources\Certificates\Pages\ViewCertificate;
-use App\Filament\Resources\Certificates\Schemas\CertificateForm;
 use App\Filament\Resources\Certificates\Schemas\CertificateInfolist;
 use App\Models\Certificate;
 use Filament\Tables\Columns\TextColumn;
@@ -26,11 +23,6 @@ class CertificateResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleStack;
 
     protected static ?string $recordTitleAttribute = 'title';
-
-    public static function form(Schema $schema): Schema
-    {
-        return CertificateForm::configure($schema);
-    }
 
     public static function infolist(Schema $schema): Schema
     {
@@ -60,9 +52,7 @@ class CertificateResource extends Resource
     {
         return [
             'index' => ListCertificates::route('/'),
-            'create' => CreateCertificate::route('/create'),
             'view' => ViewCertificate::route('/{record}'),
-            'edit' => EditCertificate::route('/{record}/edit'),
         ];
     }
 }

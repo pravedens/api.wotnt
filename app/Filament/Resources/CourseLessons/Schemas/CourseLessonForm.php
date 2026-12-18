@@ -5,7 +5,6 @@ namespace App\Filament\Resources\CourseLessons\Schemas;
 use App\Filament\Forms\Components\BibleVerseSelector;
 use App\Filament\Forms\Components\VideoSelector;
 use App\Models\CourseTopic;
-use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
@@ -47,18 +46,12 @@ class CourseLessonForm
 
             // 2. Писания (Repeater с компонентом)
             Repeater::make('scriptures')
-                ->relationship('scriptures')
                 ->label('2. Писания')
                 ->schema([
                     ...BibleVerseSelector::make(
                         prefix: 'bible',
                         withRange: true,
                     ),
-                    Hidden::make('book_id'),
-                    Hidden::make('book_name'),
-                    Hidden::make('chapter_id'),
-                    Hidden::make('verse_id'),
-                    Hidden::make('verse_to_id'),
                 ])
                 ->addActionLabel('Добавить писание')
                 ->reorderable()
@@ -77,7 +70,7 @@ class CourseLessonForm
                 ]),
 
             // 4. Видео
-            ...VideoSelector::make('video'), 
+            ...VideoSelector::make('video'),
 
             // 5. Практика
             Textarea::make('practice')

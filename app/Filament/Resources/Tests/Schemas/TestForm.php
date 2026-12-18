@@ -2,12 +2,13 @@
 
 namespace App\Filament\Resources\Tests\Schemas;
 
+use App\Models\CourseLesson;
 use Filament\Forms\Components\Repeater;
-use Filament\Forms\Components\TextInput;
-use Filament\Schemas\Schema;
-use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Schema;
 
 class TestForm
 {
@@ -17,7 +18,15 @@ class TestForm
             ->components([
                 Select::make('course_lesson_id')
                     ->label('Урок')
-                    ->relationship('lesson', 'title')
+                    ->options(
+                        CourseLesson::with('topic.course')
+                            ->where('has_test', true)
+                            ->orderBy('position')
+                            ->get()
+                            ->mapWithKeys(fn ($l) => [
+                                $l->id => "{$l->topic->course->title} → {$l->topic->title} → {$l->title}",
+                            ])
+                    )
                     ->searchable()
                     ->required(),
 

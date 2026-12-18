@@ -14,12 +14,16 @@ class CourseLesson extends Model
         'course_topic_id', 'title', 'position',
         'hook', 'content', 'practice',
         'video_platform', 'video_url',
+        'video_public', 'video_allowed_roles', 'video_allowed_genders',
         'has_test', 'has_essay',
     ];
 
     protected $casts = [
         'has_test' => 'boolean',
         'has_essay' => 'boolean',
+        'video_public' => 'boolean',
+        'video_allowed_roles' => 'array',
+        'video_allowed_genders' => 'array',
     ];
 
     public function topic(): BelongsTo

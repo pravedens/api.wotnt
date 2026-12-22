@@ -110,6 +110,25 @@ class EnrollmentsRelationManager extends RelationManager
                             ->warning()
                             ->send();
                     }),
+
+                Action::make('unlock')
+                    ->label('Разблокировать')
+                    ->icon('heroicon-o-lock-open')
+                    ->color('warning')
+                    ->requiresConfirmation()
+                    ->visible(fn (CourseEnrollment $record) => $record->status === 'rejected')
+                    ->action(function (CourseEnrollment $record) {
+                        $record->update([
+                            'status' => 'pending',
+                            'reviewed_by' => null,
+                            'reviewed_at' => null,
+                        ]);
+
+                        Notification::make()
+                            ->title('Заявка разблокирована')
+                            ->success()
+                            ->send();
+                    }),
             ]);
     }
 }

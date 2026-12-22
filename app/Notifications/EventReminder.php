@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Models\Event;
 use Illuminate\Bus\Queueable;
+use App\Models\User;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use NotificationChannels\WebPush\WebPushChannel;
@@ -14,15 +15,13 @@ class EventReminder extends Notification
     use Queueable;
 
     /**
-     * @param Event $event
-     * @param string $type  'day', 'hours', 'cancelled', 'rescheduled'
+     * @param  string  $type  'day', 'hours', 'cancelled', 'rescheduled'
      */
     public function __construct(public Event $event, public string $type) {}
 
-    public function via($notifiable): array
+    public function via(User $notifiable): array
     {
         $channels = ['database', 'mail'];
-
         if ($notifiable->pushSubscriptions()->exists()) {
             $channels[] = WebPushChannel::class;
         }
@@ -33,6 +32,7 @@ class EventReminder extends Notification
     public function toArray($notifiable): array
     {
         $message = $this->getMessage();
+
         return [
             'event_id' => $this->event->id,
             'slug' => $this->event->slug,

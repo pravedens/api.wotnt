@@ -1,0 +1,239 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\LessonResource;
+use App\Models\CourseEnrollment;
+use App\Models\CourseLesson;
+use App\Models\LessonProgress;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class LessonProgressController extends Controller
+{
+    /**
+     * Получить урок (с проверкой последовательного доступа).
+     */
+    public function show(Request $request, CourseLesson $lesson): LessonResource
+    {
+        $user = $request->user();
+
+        $enrollment = $this->getEnrollmentOrFail($user->id, $lesson);
+
+        // Проверка последовательного открытия
+        $this->assertLessonOpen($enrollment, $lesson);
+
+        $lesson->load(['scriptures', 'teachers', 'test.questions.answers']);
+
+        return new LessonResource($lesson);
+    }
+
+    /**
+     * Отправить эссе.
+     */
+    public function submitEssay(Request $request, CourseLesson $lesson): JsonResponse
+    {
+        $user = $request->user();
+        $enrollment = $this->getEnrollmentOrFail($user->id, $lesson);
+
+        $this->assertLessonOpen($enrollment, $lesson);
+
+        $validated = $request->validate([
+            'essay_text' => ['required', 'string', 'min:10'],
+        ]);
+
+        $progress = LessonProgress::firstOrCreate(
+            [
+                'course_enrollment_id' => $enrollment->id,
+                'course_lesson_id' => $lesson->id,
+            ],
+            ['status' => 'in_progress'],
+        );
+
+        $progress->update([
+            'essay_text' => $validated['essay_text'],
+            'status' => 'essay_pending',
+            'submitted_at' => now(),
+        ]);
+
+        // Уведомить преподавателей
+        foreach ($lesson->teachers as $teacher) {
+            $teacher->notify(new \App\Notifications\EssaySubmitted($progress));
+        }
+
+        return response()->json(['status' => 'essay_pending']);
+    }
+
+    /**
+     * Пройти тест.
+     */
+    public function submitTest(Request $request, CourseLesson $lesson): JsonResponse
+    {
+        $user = $request->user();
+        $enrollment = $this->getEnrollmentOrFail($user->id, $lesson);
+
+        $this->assertLessonOpen($enrollment, $lesson);
+
+        $test = $lesson->test;
+        if (! $test) {
+            return response()->json(['error' => 'В уроке нет теста.'], 422);
+        }
+
+        $validated = $request->validate([
+            'answers' => ['required', 'array'], // [question_id => answer_id или массив]
+        ]);
+
+        $correct = 0;
+        $total = $test->questions()->count();
+
+        foreach ($test->questions as $question) {
+            $given = $validated['answers'][$question->id] ?? null;
+            $correctAnswers = $question->answers()->where('is_correct', true)->pluck('id')->toArray();
+
+            if (is_array($given)) {
+                sort($given);
+                sort($correctAnswers);
+                if ($given == $correctAnswers) $correct++;
+            } else {
+                if (in_array($given, $correctAnswers, true)) $correct++;
+            }
+        }
+
+        $score = $total > 0 ? (int) round($correct / $total * 100) : 0;
+        $passed = $score >= $test->pass_score;
+
+        $progress = LessonProgress::firstOrCreate(
+            [
+                'course_enrollment_id' => $enrollment->id,
+                'course_lesson_id' => $lesson->id,
+            ],
+            ['status' => 'in_progress'],
+        );
+
+        $progress->update([
+            'test_answers' => $validated['answers'],
+            'test_score' => $score,
+            'test_passed' => $passed,
+            'status' => $passed && ! $lesson->has_essay ? 'completed' : 'in_progress',
+        ]);
+
+        return response()->json([
+            'score' => $score,
+            'passed' => $passed,
+            'status' => $progress->status,
+        ]);
+    }
+
+    /**
+     * Учитель проверяет эссе.
+     */
+    public function reviewEssay(Request $request, LessonProgress $progress): JsonResponse
+    {
+        $user = $request->user();
+
+        if (! $user->hasRole('super_admin') && ! $progress->lesson->teachers()->where('users.id', $user->id)->exists()) {
+            abort(403, 'Только преподаватель урока может проверить эссе.');
+        }
+
+        $validated = $request->validate([
+            'teacher_feedback' => ['required', 'string'],
+            'status' => ['required', 'in:completed,rejected'],
+        ]);
+
+        $progress->update([
+            'teacher_feedback' => $validated['teacher_feedback'],
+            'status' => $validated['status'],
+            'checked_at' => now(),
+        ]);
+
+        // Уведомить ученика
+        $progress->enrollment->user->notify(new \App\Notifications\EssayChecked($progress));
+
+        // Если все уроки пройдены — завершить курс
+        if ($validated['status'] === 'completed') {
+            $this->maybeCompleteCourse($progress);
+        }
+
+        return response()->json(['status' => $progress->status]);
+    }
+
+    /**
+     * Завершить курс, если все уроки пройдены.
+     */
+    protected function maybeCompleteCourse(LessonProgress $progress): void
+    {
+        $enrollment = $progress->enrollment;
+
+        $totalLessons = $enrollment->course->topics()
+            ->withCount('lessons')
+            ->get()
+            ->sum('lessons_count');
+
+        $completed = LessonProgress::where('course_enrollment_id', $enrollment->id)
+            ->where('status', 'completed')
+            ->count();
+
+        if ($totalLessons > 0 && $completed === $totalLessons) {
+            $enrollment->update(['status' => 'completed']);
+
+            // Создать сертификат
+            $certificate = \App\Models\Certificate::firstOrCreate([
+                'course_id' => $enrollment->course_id,
+                'user_id' => $enrollment->user_id,
+            ]);
+
+            // Генерируем PDF (сервис ниже)
+            app(\App\Services\CertificateService::class)->generate($certificate);
+
+            $enrollment->user->notify(new \App\Notifications\CourseCompleted($certificate));
+        }
+    }
+
+    protected function getEnrollmentOrFail(int $userId, CourseLesson $lesson): CourseEnrollment
+    {
+        $courseId = $lesson->topic->course_id;
+
+        $enrollment = CourseEnrollment::where('course_id', $courseId)
+            ->where('user_id', $userId)
+            ->whereIn('status', ['approved', 'completed'])
+            ->first();
+
+        if (! $enrollment) {
+            abort(403, 'Курс не назначен вам.');
+        }
+
+        return $enrollment;
+    }
+
+    /**
+     * Проверка последовательного доступа:
+     * первый урок открыт, остальные — только если все предыдущие пройдены.
+     */
+    protected function assertLessonOpen(CourseEnrollment $enrollment, CourseLesson $lesson): void
+    {
+        $allLessons = $enrollment->course->topics()
+            ->with('lessons')
+            ->get()
+            ->pluck('lessons')
+            ->flatten()
+            ->sortBy(fn ($l) => [$l->topic->position, $l->position])
+            ->values();
+
+        $index = $allLessons->search(fn ($l) => $l->id === $lesson->id);
+
+        if ($index === 0 || $index === false) return; // первый урок открыт
+
+        for ($i = 0; $i < $index; $i++) {
+            $prev = $allLessons[$i];
+            $done = LessonProgress::where('course_enrollment_id', $enrollment->id)
+                ->where('course_lesson_id', $prev->id)
+                ->where('status', 'completed')
+                ->exists();
+
+            if (! $done) {
+                abort(403, 'Сначала пройдите предыдущие уроки.');
+            }
+        }
+    }
+}

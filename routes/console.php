@@ -9,3 +9,5 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('events:send-reminders')->everyFiveMinutes();
+
+Schedule::command('enrollments:reset-rejected')->everyTenMinutes();

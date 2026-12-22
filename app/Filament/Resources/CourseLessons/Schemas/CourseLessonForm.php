@@ -86,6 +86,22 @@ class CourseLessonForm
             Toggle::make('has_essay')
                 ->label('В уроке есть эссе')
                 ->live(),
+
+            Select::make('teachers')
+                ->label('Преподаватели урока')
+                ->relationship(
+                    name: 'teachers',
+                    titleAttribute: 'name',
+                    modifyQueryUsing: fn ($query) => $query->whereHas('roles', fn ($q) => $q->whereIn('name', [
+                        'Teacher', 'teacher',
+                        'redactorCourse', 'RedactorCourse',
+                        'Super Admin', 'super_admin',
+                    ]))
+                )
+                ->multiple()
+                ->searchable()
+                ->preload()
+                ->required(),
         ]);
     }
 }

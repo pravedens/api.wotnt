@@ -10,6 +10,9 @@ use App\Http\Controllers\Api\NotificationSettingsController;
 use App\Http\Controllers\Api\PostController;
 use App\Http\Controllers\ExtendedProfileController;
 use App\Http\Controllers\HomepageController;
+use App\Http\Controllers\Api\CourseController;
+use App\Http\Controllers\Api\EnrollmentController;
+use App\Http\Controllers\Api\LessonProgressController;
 use App\Http\Resources\UserResource;
 use App\Services\DailyVerseService;
 use Illuminate\Http\Request;
@@ -103,5 +106,51 @@ Route::middleware(['auth:sanctum', 'verified', 'consent'])->group(function () {
         $request->user()->notifications()->whereNotNull('read_at')->delete();
 
         return response()->json(['success' => true]);
+    });
+});
+
+Route::get('/certificates/verify/{uuid}', function (string $uuid) {
+    $cert = \App\Models\Certificate::where('certificate_uuid', $uuid)
+        ->with(['course', 'user'])
+        ->first();
+
+    if (! $cert) abort(404);
+
+    return response()->json([
+        'valid' => true,
+        'user' => $cert->user->name,
+        'course' => $cert->course->title,
+        'issued_at' => $cert->issued_at->toDateString(),
+    ]);
+})->name('certificates.verify');
+
+// Публичные
+Route::get('/courses', [CourseController::class, 'index']);
+Route::get('/courses/{course:slug}', [CourseController::class, 'show']);
+
+// Только авторизованные
+Route::middleware(['auth:sanctum', 'verified', 'consent'])->group(function () {
+    Route::post('/courses/{course:slug}/enroll', [CourseController::class, 'enroll']);
+    Route::get('/my/courses', [CourseController::class, 'my']);
+
+    Route::get('/lessons/{lesson}', [LessonProgressController::class, 'show'])->name('lessons.show');
+    Route::post('/lessons/{lesson}/essay', [LessonProgressController::class, 'submitEssay']);
+    Route::post('/lessons/{lesson}/test', [LessonProgressController::class, 'submitTest']);
+
+    // Преподаватель / админ
+    Route::post('/enrollments/{enrollment}/approve', [EnrollmentController::class, 'approve']);
+    Route::post('/enrollments/{enrollment}/reject', [EnrollmentController::class, 'reject']);
+
+    Route::post('/lesson-progress/{progress}/review', [LessonProgressController::class, 'reviewEssay']);
+});
+
+Route::middleware(['auth:sanctum', 'verified'])->group(function () {
+    Route::get('/my/certificates', function (Request $request) {
+        return \App\Http\Resources\CertificateResource::collection(
+            \App\Models\Certificate::where('user_id', $request->user()->id)
+                ->with('course')
+                ->orderByDesc('issued_at')
+                ->get()
+        );
     });
 });

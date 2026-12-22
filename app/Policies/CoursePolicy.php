@@ -32,8 +32,14 @@ class CoursePolicy
 
     public function update(User $user, Course $course): bool
     {
-        if ($user->hasRole('super_admin')) {
+        if ($user->hasAnyRole(['super_admin', 'Super Admin'])) {
             return true;
+        }
+
+        if ($user->hasRole('teacher')) {
+            return $course->topics()
+                ->whereHas('lessons.teachers', fn ($q) => $q->where('users.id', $user->id))
+                ->exists();
         }
 
         return $course->created_by === $user->id;

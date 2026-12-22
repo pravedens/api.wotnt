@@ -5,18 +5,21 @@ namespace App\Filament\Resources\Courses;
 use App\Filament\Resources\Courses\Pages\CreateCourse;
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Courses\Pages\ListCourses;
+use App\Filament\Resources\Courses\RelationManagers\EnrollmentsRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\TopicsRelationManager;
 use App\Filament\Resources\Courses\Schemas\CourseForm;
 use App\Filament\Resources\Courses\Tables\CoursesTable;
 use App\Models\Course;
+use App\Models\CourseEnrollment;
+use App\Models\User;
 use BackedEnum;
-use UnitEnum;
 use Filament\Facades\Filament;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use UnitEnum;
 
 class CourseResource extends Resource
 {
@@ -46,6 +49,7 @@ class CourseResource extends Resource
     {
         return [
             TopicsRelationManager::class,
+            EnrollmentsRelationManager::class,
         ];
     }
 
@@ -63,13 +67,44 @@ class CourseResource extends Resource
     {
         $query = parent::getEloquentQuery();
 
-        /** @var \App\Models\User|null $user */
+        /** @var User|null $user */
         $user = Filament::auth()->user();
 
         if ($user && ! $user->hasRole('super_admin')) {
-            $query->where('created_by', $user->id);
+            $query->where(function ($q) use ($user) {
+                $q->where('created_by', $user->id)
+                    ->orWhereHas('topics.lessons.teachers', fn ($t) => $t->where('users.id', $user->id));
+            });
         }
 
         return $query;
+    }
+
+    public static function getNavigationBadge(): ?string
+    {
+        /** @var User|null $user */
+        $user = Filament::auth()->user();
+
+        if (! $user) {
+            return null;
+        }
+
+        if ($user->hasRole('super_admin')) {
+            $count = CourseEnrollment::where('status', 'pending')->count();
+        } else {
+            $count = CourseEnrollment::where('status', 'pending')
+                ->whereHas('course', function ($q) use ($user) {
+                    $q->where('created_by', $user->id)
+                        ->orWhereHas('topics.lessons.teachers', fn ($t) => $t->where('users.id', $user->id));
+                })
+                ->count();
+        }
+
+        return $count > 0 ? (string) $count : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return 'danger';
     }
 }

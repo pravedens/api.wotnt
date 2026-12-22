@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasStorageUrls;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
 class Certificate extends Model
 {
+    use HasStorageUrls;
+
     protected $fillable = ['certificate_uuid', 'course_id', 'user_id', 'issued_at', 'pdf_path'];
 
     protected $casts = ['issued_at' => 'datetime'];
@@ -37,5 +40,13 @@ class Certificate extends Model
     public function getVerificationUrl(): string
     {
         return route('certificates.verify', ['uuid' => $this->certificate_uuid]);
+    }
+
+     // 🆕 Аксессор для PDF-ссылки
+    protected function pdfUrl(): \Illuminate\Database\Eloquent\Casts\Attribute
+    {
+        return \Illuminate\Database\Eloquent\Casts\Attribute::make(
+            get: fn () => $this->storageUrl($this->pdf_path),
+        );
     }
 }

@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\CourseEnrollment;
 use App\Models\CourseLesson;
 use App\Models\LessonProgress;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -24,14 +25,12 @@ class LessonResource extends JsonResource
                 ->first();
 
             if ($enrollment) {
-                // Прогресс по этому уроку
                 $progress = LessonProgress::where('course_enrollment_id', $enrollment->id)
                     ->where('course_lesson_id', $this->id)
                     ->first();
 
                 $isCompleted = $progress?->status === 'completed';
 
-                // Доступность: первый урок открыт, остальные — если все предыдущие completed
                 $isAvailable = $this->isLessonAvailable($enrollment, $this->resource);
             }
         }
@@ -51,13 +50,45 @@ class LessonResource extends JsonResource
             'scriptures' => LessonScriptureResource::collection($this->whenLoaded('scriptures')),
             'video' => $this->when(
                 $this->video_platform || $this->video_url,
-                fn () => [
-                    'platform' => $this->video_platform,
-                    'url' => $this->video_url,
-                ]
+                function () use ($user) {
+                    $canView = self::canViewVideo($this->resource, $user);
+
+                    return [
+                        'platform' => $this->video_platform,
+                        'url' => $canView ? $this->video_url : null,
+                        'can_view' => $canView,
+                        'message' => $canView ? null : 'Видео доступно только определённым пользователям.',
+                    ];
+                }
             ),
             'test' => TestResource::make($this->whenLoaded('test')),
         ];
+    }
+
+    protected static function canViewVideo(CourseLesson $lesson, ?User $user): bool
+    {
+        // Публичное — видят все
+        if ($lesson->video_public) {
+            return true;
+        }
+
+        if (! $user) {
+            return false;
+        }
+
+        // Проверка ролей
+        $allowedRoles = $lesson->video_allowed_roles ?? [];
+        if ($allowedRoles && ! $user->hasAnyRole($allowedRoles)) {
+            return false;
+        }
+
+        // Проверка пола
+        $allowedGenders = $lesson->video_allowed_genders ?? [];
+        if ($allowedGenders && (! $user->gender || ! in_array($user->gender, $allowedGenders, true))) {
+            return false;
+        }
+
+        return true;
     }
 
     protected function isLessonAvailable(CourseEnrollment $enrollment, CourseLesson $lesson): bool

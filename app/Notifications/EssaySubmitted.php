@@ -26,16 +26,19 @@ class EssaySubmitted extends Notification
         return $channels;
     }
 
-    public function toArray($notifiable): array
+    public function toArray(object $notifiable): array
     {
+        $enrollment = $this->progress->enrollment;
         $lesson = $this->progress->lesson;
+        $student = $enrollment?->user;
 
         return [
+            'type' => 'essay_submitted',
+            'lesson_id' => $lesson?->id,
+            'lesson_title' => $lesson?->title,
+            'student_id' => $student?->id,
+            'student_name' => $student?->name,
             'progress_id' => $this->progress->id,
-            'lesson_id' => $lesson->id,
-            'lesson_title' => $lesson->title,
-            'student_name' => $this->progress->enrollment->user->name,
-            'message' => "Новое эссе от {$this->progress->enrollment->user->name} по уроку «{$lesson->title}».",
         ];
     }
 

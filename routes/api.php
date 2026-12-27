@@ -3,17 +3,19 @@
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\ConferenceController;
+use App\Http\Controllers\Api\CourseController;
 use App\Http\Controllers\Api\DailyVerseController;
+use App\Http\Controllers\Api\EnrollmentController;
 use App\Http\Controllers\Api\EventController;
 use App\Http\Controllers\Api\GroupController;
+use App\Http\Controllers\Api\LessonProgressController;
 use App\Http\Controllers\Api\NotificationSettingsController;
 use App\Http\Controllers\Api\PostController;
 use App\Http\Controllers\ExtendedProfileController;
 use App\Http\Controllers\HomepageController;
-use App\Http\Controllers\Api\CourseController;
-use App\Http\Controllers\Api\EnrollmentController;
-use App\Http\Controllers\Api\LessonProgressController;
+use App\Http\Resources\CertificateResource;
 use App\Http\Resources\UserResource;
+use App\Models\Certificate;
 use App\Services\DailyVerseService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -110,11 +112,13 @@ Route::middleware(['auth:sanctum', 'verified', 'consent'])->group(function () {
 });
 
 Route::get('/certificates/verify/{uuid}', function (string $uuid) {
-    $cert = \App\Models\Certificate::where('certificate_uuid', $uuid)
+    $cert = Certificate::where('certificate_uuid', $uuid)
         ->with(['course', 'user'])
         ->first();
 
-    if (! $cert) abort(404);
+    if (! $cert) {
+        abort(404);
+    }
 
     return response()->json([
         'valid' => true,
@@ -136,6 +140,7 @@ Route::middleware(['auth:sanctum', 'verified', 'consent'])->group(function () {
     Route::get('/lessons/{lesson}', [LessonProgressController::class, 'show'])->name('lessons.show');
     Route::post('/lessons/{lesson}/essay', [LessonProgressController::class, 'submitEssay']);
     Route::post('/lessons/{lesson}/test', [LessonProgressController::class, 'submitTest']);
+    Route::post('/lessons/{lesson}/complete', [LessonProgressController::class, 'complete']);
 
     // Преподаватель / админ
     Route::post('/enrollments/{enrollment}/approve', [EnrollmentController::class, 'approve']);
@@ -146,8 +151,8 @@ Route::middleware(['auth:sanctum', 'verified', 'consent'])->group(function () {
 
 Route::middleware(['auth:sanctum', 'verified'])->group(function () {
     Route::get('/my/certificates', function (Request $request) {
-        return \App\Http\Resources\CertificateResource::collection(
-            \App\Models\Certificate::where('user_id', $request->user()->id)
+        return CertificateResource::collection(
+            Certificate::where('user_id', $request->user()->id)
                 ->with('course')
                 ->orderByDesc('issued_at')
                 ->get()

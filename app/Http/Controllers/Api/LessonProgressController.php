@@ -7,6 +7,9 @@ use App\Http\Resources\LessonResource;
 use App\Models\CourseEnrollment;
 use App\Models\CourseLesson;
 use App\Models\LessonProgress;
+use App\Notifications\EssayChecked;
+use App\Notifications\EssaySubmitted;
+use App\Services\CourseCompletionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -59,7 +62,7 @@ class LessonProgressController extends Controller
 
         // Уведомить преподавателей
         foreach ($lesson->teachers as $teacher) {
-            $teacher->notify(new \App\Notifications\EssaySubmitted($progress));
+            $teacher->notify(new EssaySubmitted($progress));
         }
 
         return response()->json(['status' => 'essay_pending']);
@@ -94,9 +97,13 @@ class LessonProgressController extends Controller
             if (is_array($given)) {
                 sort($given);
                 sort($correctAnswers);
-                if ($given == $correctAnswers) $correct++;
+                if ($given == $correctAnswers) {
+                    $correct++;
+                }
             } else {
-                if (in_array($given, $correctAnswers, true)) $correct++;
+                if (in_array($given, $correctAnswers, true)) {
+                    $correct++;
+                }
             }
         }
 
@@ -148,7 +155,7 @@ class LessonProgressController extends Controller
         ]);
 
         // Уведомить ученика
-        $progress->enrollment->user->notify(new \App\Notifications\EssayChecked($progress));
+        $progress->enrollment->user->notify(new EssayChecked($progress));
 
         // Если все уроки пройдены — завершить курс
         if ($validated['status'] === 'completed') {
@@ -163,31 +170,43 @@ class LessonProgressController extends Controller
      */
     protected function maybeCompleteCourse(LessonProgress $progress): void
     {
-        $enrollment = $progress->enrollment;
+        app(CourseCompletionService::class)->maybeComplete($progress);
+    }
 
-        $totalLessons = $enrollment->course->topics()
-            ->withCount('lessons')
-            ->get()
-            ->sum('lessons_count');
+    /**
+     * Завершить урок (для уроков без теста и без эссе).
+     */
+    public function complete(Request $request, CourseLesson $lesson): JsonResponse
+    {
+        $user = $request->user();
+        $enrollment = $this->getEnrollmentOrFail($user->id, $lesson);
 
-        $completed = LessonProgress::where('course_enrollment_id', $enrollment->id)
-            ->where('status', 'completed')
-            ->count();
+        $this->assertLessonOpen($enrollment, $lesson);
 
-        if ($totalLessons > 0 && $completed === $totalLessons) {
-            $enrollment->update(['status' => 'completed']);
-
-            // Создать сертификат
-            $certificate = \App\Models\Certificate::firstOrCreate([
-                'course_id' => $enrollment->course_id,
-                'user_id' => $enrollment->user_id,
-            ]);
-
-            // Генерируем PDF (сервис ниже)
-            app(\App\Services\CertificateService::class)->generate($certificate);
-
-            $enrollment->user->notify(new \App\Notifications\CourseCompleted($certificate));
+        if ($lesson->has_test || $lesson->has_essay) {
+            return response()->json([
+                'error' => 'Урок требует прохождения теста или отправки эссе.',
+            ], 422);
         }
+
+        $progress = LessonProgress::firstOrCreate(
+            [
+                'course_enrollment_id' => $enrollment->id,
+                'course_lesson_id' => $lesson->id,
+            ],
+            ['status' => 'in_progress'],
+        );
+
+        $progress->update([
+            'status' => 'completed',
+            'completed_at' => now(),
+        ]);
+
+        if ($progress->status === 'completed') {
+            $this->maybeCompleteCourse($progress);
+        }
+
+        return response()->json(['status' => 'completed']);
     }
 
     protected function getEnrollmentOrFail(int $userId, CourseLesson $lesson): CourseEnrollment
@@ -222,7 +241,9 @@ class LessonProgressController extends Controller
 
         $index = $allLessons->search(fn ($l) => $l->id === $lesson->id);
 
-        if ($index === 0 || $index === false) return; // первый урок открыт
+        if ($index === 0 || $index === false) {
+            return;
+        } // первый урок открыт
 
         for ($i = 0; $i < $index; $i++) {
             $prev = $allLessons[$i];

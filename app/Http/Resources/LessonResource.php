@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\CourseEnrollment;
 use App\Models\CourseLesson;
+use App\Models\CourseTopic;
 use App\Models\LessonProgress;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -62,6 +63,7 @@ class LessonResource extends JsonResource
                 }
             ),
             'test' => TestResource::make($this->whenLoaded('test')),
+            'next_lesson_id' => $this->nextLessonId($this->resource),
         ];
     }
 
@@ -120,5 +122,28 @@ class LessonResource extends JsonResource
         }
 
         return true;
+    }
+
+    protected function nextLessonId(CourseLesson $lesson): ?int
+    {
+        $courseId = $lesson->topic?->course_id;
+        if (! $courseId) {
+            return null;
+        }
+
+        $all = CourseTopic::where('course_id', $courseId)
+            ->with(['lessons' => fn ($q) => $q->orderBy('position')])
+            ->orderBy('position')
+            ->get()
+            ->pluck('lessons')
+            ->flatten()
+            ->values();
+
+        $index = $all->search(fn ($l) => $l->id === $lesson->id);
+        if ($index === false || $index + 1 >= $all->count()) {
+            return null;
+        }
+
+        return $all[$index + 1]->id;
     }
 }

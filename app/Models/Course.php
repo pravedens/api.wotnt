@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class Course extends Model
@@ -25,6 +27,8 @@ class Course extends Model
             }
         });
     }
+
+    protected $appends = ['thumbnail_url'];
 
     protected function thumbnailUrl(): Attribute
     {
@@ -51,5 +55,17 @@ class Course extends Model
     public function isPublished(): bool
     {
         return $this->status === 'published';
+    }
+
+    public function getThumbnailUrlAttribute(): ?string
+    {
+        if (! $this->thumbnail) {
+            return null;
+        }
+
+        /** @var FilesystemAdapter $disk */
+        $disk = Storage::disk('yandex');
+
+        return $disk->url($this->thumbnail);
     }
 }

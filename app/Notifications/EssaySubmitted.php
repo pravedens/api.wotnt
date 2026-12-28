@@ -26,6 +26,14 @@ class EssaySubmitted extends Notification
         return $channels;
     }
 
+    /**
+     * URL страницы проверки эссе в Filament.
+     */
+    protected function reviewUrl(): string
+    {
+        return url("/admin/essay-reviews/{$this->progress->id}/edit");
+    }
+
     public function toArray(object $notifiable): array
     {
         $enrollment = $this->progress->enrollment;
@@ -39,6 +47,8 @@ class EssaySubmitted extends Notification
             'student_id' => $student?->id,
             'student_name' => $student?->name,
             'progress_id' => $this->progress->id,
+            'url' => $this->reviewUrl(),
+            'message' => "Ученик " . ($student?->name ?? '—') . " отправил эссе по уроку «" . ($lesson?->title ?? '—') . "».",
         ];
     }
 
@@ -51,7 +61,7 @@ class EssaySubmitted extends Notification
             ->subject("Новое эссе: {$lesson->title}")
             ->line("Ученик {$student->name} отправил эссе по уроку «{$lesson->title}».")
             ->line('Проверьте эссе и выставьте оценку.')
-            ->action('Проверить эссе', url("/admin/lesson-progress/{$this->progress->id}"));
+            ->action('Проверить эссе', $this->reviewUrl());
     }
 
     public function toWebPush($notifiable, $notification)
@@ -62,6 +72,6 @@ class EssaySubmitted extends Notification
             ->title('Новое эссе на проверку')
             ->body("{$this->progress->enrollment->user->name} → {$lesson->title}")
             ->icon('/icons/icon-192x192.png')
-            ->data(['url' => url('/admin/lesson-progress')]);
+            ->data(['url' => $this->reviewUrl()]);
     }
 }

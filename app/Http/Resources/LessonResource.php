@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Course;
 use App\Models\CourseEnrollment;
 use App\Models\CourseLesson;
 use App\Models\CourseTopic;
@@ -78,6 +79,11 @@ class LessonResource extends JsonResource
             return false;
         }
 
+        // Преподаватель этого урока / админ — доступ всегда
+        if (self::isLessonTeacherOrAdmin($lesson, $user)) {
+            return true;
+        }
+
         // Проверка ролей
         $allowedRoles = $lesson->video_allowed_roles ?? [];
         if ($allowedRoles && ! $user->hasAnyRole($allowedRoles)) {
@@ -91,6 +97,35 @@ class LessonResource extends JsonResource
         }
 
         return true;
+    }
+
+    protected static function isLessonTeacherOrAdmin(CourseLesson $lesson, User $user): bool
+    {
+        if ($user->hasRole('super_admin')) {
+            return true;
+        }
+
+        if (! $user->hasAnyRole(['teacher', 'redactorCourse'])) {
+            return false;
+        }
+
+        // Привязан к этому уроку
+        if ($lesson->teachers()->where('users.id', $user->id)->exists()) {
+            return true;
+        }
+
+        // Или ведёт курс этого урока (created_by / любой урок курса)
+        $courseId = $lesson->topic?->course_id;
+        if (! $courseId) {
+            return false;
+        }
+
+        return Course::whereKey($courseId)
+            ->where(function ($q) use ($user) {
+                $q->where('created_by', $user->id)
+                    ->orWhereHas('topics.lessons.teachers', fn ($t) => $t->where('users.id', $user->id));
+            })
+            ->exists();
     }
 
     protected function isLessonAvailable(CourseEnrollment $enrollment, CourseLesson $lesson): bool

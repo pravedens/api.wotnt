@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\CourseResource;
 use App\Models\Course;
 use App\Models\CourseEnrollment;
+use App\Models\User;
 use App\Notifications\CourseEnrollmentRequested;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,25 +15,43 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 class CourseController extends Controller
 {
     /**
-     * Публичный список опубликованных курсов.
+     * Список курсов.
+     * - Админ/преподаватель видит свои (и все опубликованные).
+     * - Обычный пользователь — только опубликованные.
      */
-    public function index(): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
-        $courses = Course::query()
-            ->where('status', 'published')
-            ->withCount('topics')
-            ->orderByDesc('created_at')
-            ->get();
+        $user = $request->user();
 
-        return CourseResource::collection($courses);
+        $query = Course::query()
+            ->withCount('topics')
+            ->orderByDesc('created_at');
+
+        if ($user && $this->isStaff($user)) {
+            if (! $user->hasRole('super_admin')) {
+                $query->where(function ($q) use ($user) {
+                    $q->where('status', 'published')
+                        ->orWhere('created_by', $user->id)
+                        ->orWhereHas('topics.lessons.teachers', fn ($t) => $t->where('users.id', $user->id));
+                });
+            }
+        } else {
+            $query->where('status', 'published');
+        }
+
+        return CourseResource::collection($query->get());
     }
 
     /**
-     * Публичная страница курса.
+     * Страница курса.
      */
-    public function show(Course $course): CourseResource
+    public function show(Request $request, Course $course): CourseResource
     {
-        if (! $course->isPublished()) {
+        $user = $request->user();
+
+        $canManage = $user && $this->canManageCourse($user, $course);
+
+        if (! $course->isPublished() && ! $canManage) {
             abort(404, 'Курс не найден.');
         }
 
@@ -52,15 +71,21 @@ class CourseController extends Controller
             abort(404);
         }
 
+        // Преподаватель/админ может зайти без заявки
+        if ($this->canManageCourse($user, $course)) {
+            return response()->json([
+                'status' => 'approved',
+                'message' => 'Вы преподаватель этого курса — доступ открыт без заявки.',
+            ]);
+        }
+
         $existing = CourseEnrollment::where('course_id', $course->id)
             ->where('user_id', $user->id)
             ->first();
 
         if ($existing) {
-            // Отклонена: можно подать заново только через 24 часа
             if ($existing->status === 'rejected') {
                 if ($existing->reviewed_at && $existing->reviewed_at->lt(now()->subDay())) {
-                    // Прошло > 24 часов — сбрасываем в pending (без уведомления учителя)
                     $existing->update([
                         'status' => 'pending',
                         'reviewed_by' => null,
@@ -73,7 +98,6 @@ class CourseController extends Controller
                     ]);
                 }
 
-                // Прошло < 24 часов — сообщаем, сколько осталось
                 $hoursLeft = (int) ceil(now()->diffInHours($existing->reviewed_at->copy()->addDay(), false));
 
                 return response()->json([
@@ -93,7 +117,6 @@ class CourseController extends Controller
             ]);
         }
 
-        // Создаём новую заявку
         $enrollment = CourseEnrollment::create([
             'course_id' => $course->id,
             'user_id' => $user->id,
@@ -113,6 +136,8 @@ class CourseController extends Controller
 
     /**
      * «Мои курсы» — личный кабинет.
+     * Ученик — курсы с enrollment approved/completed.
+     * Преподаватель/админ — плюс курсы, которые он ведёт.
      */
     public function my(Request $request): AnonymousResourceCollection
     {
@@ -123,14 +148,51 @@ class CourseController extends Controller
             ->with(['course.topics.lessons'])
             ->get();
 
-        return CourseResource::collection(
-            $enrollments->pluck('course')
-        );
+        $courses = $enrollments->pluck('course')->filter()->unique('id');
+
+        if ($this->isStaff($user)) {
+            $managed = Course::query()
+                ->where(function ($q) use ($user) {
+                    $q->where('created_by', $user->id)
+                        ->orWhereHas('topics.lessons.teachers', fn ($t) => $t->where('users.id', $user->id));
+                })
+                ->with(['topics.lessons'])
+                ->get();
+
+            if ($user->hasRole('super_admin')) {
+                $managed = Course::with(['topics.lessons'])->get();
+            }
+
+            $courses = $courses->merge($managed)->unique('id')->values();
+        }
+
+        return CourseResource::collection($courses);
     }
 
-    /**
-     * Список преподавателей курса (уникальные по всем урокам).
-     */
+    protected function isStaff(User $user): bool
+    {
+        return $user->hasAnyRole(['super_admin', 'teacher', 'redactorCourse']);
+    }
+
+    protected function canManageCourse(User $user, Course $course): bool
+    {
+        if ($user->hasRole('super_admin')) {
+            return true;
+        }
+
+        if (! $user->hasAnyRole(['teacher', 'redactorCourse'])) {
+            return false;
+        }
+
+        if ($course->created_by === $user->id) {
+            return true;
+        }
+
+        return $course->topics()
+            ->whereHas('lessons.teachers', fn ($q) => $q->where('users.id', $user->id))
+            ->exists();
+    }
+
     protected function courseTeachers(Course $course)
     {
         return $course->topics()

@@ -3,8 +3,8 @@
 namespace App\Notifications;
 
 use App\Models\LessonProgress;
-use Illuminate\Bus\Queueable;
 use App\Models\User;
+use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use NotificationChannels\WebPush\WebPushChannel;
@@ -29,39 +29,49 @@ class EssayChecked extends Notification
     public function toArray($notifiable): array
     {
         $lesson = $this->progress->lesson;
+        $course = $lesson->topic->course;
         $isCompleted = $this->progress->status === 'completed';
+
+        $frontend = rtrim(config('app.frontend_url', config('app.url')), '/');
+
+        // Ведём на страницу урока в курсе; если хочешь на курс — убери /lessons/{id}
+        $url = "{$frontend}/dashboard/courses/{$course->slug}/lessons/{$lesson->id}";
 
         return [
             'progress_id' => $this->progress->id,
             'lesson_id' => $lesson->id,
-            'slug' => $lesson->topic->course->slug,
+            'slug' => $course->slug,
             'status' => $this->progress->status,
             'feedback' => $this->progress->teacher_feedback,
             'message' => $isCompleted
                 ? "Эссе по уроку «{$lesson->title}» принято."
                 : "Эссе по уроку «{$lesson->title}» отклонено.",
+            'url' => $url,
         ];
     }
 
-    public function toMail($notifiable): MailMessage
+    public function toMail(object $notifiable): MailMessage
     {
-        $lesson = $this->progress->lesson;
-        $isCompleted = $this->progress->status === 'completed';
+        $progress = $this->progress;
+        $lesson = $progress->lesson;
+        $course = $lesson?->topic?->course;
+        $frontend = rtrim(config('app.frontend_url', config('app.url')), '/');
 
-        $mail = (new MailMessage)
-            ->subject($isCompleted ? "Эссе принято: {$lesson->title}" : "Эссе отклонено: {$lesson->title}");
+        $url = $course
+            ? "{$frontend}/dashboard/courses/{$course->slug}"
+            : "{$frontend}/dashboard/courses";
 
-        if ($isCompleted) {
-            $mail->line("Преподаватель принял ваше эссе по уроку «{$lesson->title}».");
-        } else {
-            $mail->line("Преподаватель отклонил ваше эссе по уроку «{$lesson->title}». Попробуйте ещё раз.");
-        }
+        $subject = $progress->status === 'completed' ? 'Эссе принято' : 'Эссе отклонено';
 
-        if ($this->progress->teacher_feedback) {
-            $mail->line("Комментарий преподавателя: {$this->progress->teacher_feedback}");
-        }
-
-        return $mail->action('Открыть курс', url("/courses/{$lesson->topic->course->slug}"));
+        return (new MailMessage)
+            ->subject("{$subject}: {$lesson?->title}")
+            ->greeting('Здравствуйте!')
+            ->line($progress->status === 'completed'
+                ? "Преподаватель принял ваше эссе по уроку «{$lesson?->title}»."
+                : "Преподаватель отклонил ваше эссе по уроку «{$lesson?->title}».")
+            ->line("Комментарий преподавателя: {$progress->teacher_feedback}")
+            ->action('Открыть курс', $url)
+            ->salutation('С уважением, Церковь Слово Истины');
     }
 
     public function toWebPush($notifiable, $notification)

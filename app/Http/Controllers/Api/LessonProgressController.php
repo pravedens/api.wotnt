@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\LessonResource;
+use App\Models\Course;
 use App\Models\CourseEnrollment;
 use App\Models\CourseLesson;
 use App\Models\LessonProgress;
+use App\Models\User;
 use App\Notifications\EssayChecked;
 use App\Notifications\EssaySubmitted;
 use App\Services\CourseCompletionService;
@@ -16,16 +18,18 @@ use Illuminate\Http\Request;
 class LessonProgressController extends Controller
 {
     /**
-     * Получить урок (с проверкой последовательного доступа).
+     * Получить урок.
+     * Ученик — с проверкой последовательного доступа.
+     * Преподаватель/админ — без enrollment и без проверки последовательности.
      */
     public function show(Request $request, CourseLesson $lesson): LessonResource
     {
         $user = $request->user();
-
         $enrollment = $this->getEnrollmentOrFail($user->id, $lesson);
 
-        // Проверка последовательного открытия
-        $this->assertLessonOpen($enrollment, $lesson);
+        if ($enrollment) {
+            $this->assertLessonOpen($enrollment, $lesson);
+        }
 
         $lesson->load(['scriptures', 'teachers', 'test.questions.answers']);
 
@@ -33,12 +37,16 @@ class LessonProgressController extends Controller
     }
 
     /**
-     * Отправить эссе.
+     * Отправить эссе (только ученик с enrollment).
      */
     public function submitEssay(Request $request, CourseLesson $lesson): JsonResponse
     {
         $user = $request->user();
         $enrollment = $this->getEnrollmentOrFail($user->id, $lesson);
+
+        if (! $enrollment) {
+            return response()->json(['error' => 'Преподаватель не может отправлять эссе.'], 403);
+        }
 
         $this->assertLessonOpen($enrollment, $lesson);
 
@@ -60,7 +68,6 @@ class LessonProgressController extends Controller
             'submitted_at' => now(),
         ]);
 
-        // Уведомить преподавателей
         foreach ($lesson->teachers as $teacher) {
             $teacher->notify(new EssaySubmitted($progress));
         }
@@ -69,12 +76,16 @@ class LessonProgressController extends Controller
     }
 
     /**
-     * Пройти тест.
+     * Пройти тест (только ученик с enrollment).
      */
     public function submitTest(Request $request, CourseLesson $lesson): JsonResponse
     {
         $user = $request->user();
         $enrollment = $this->getEnrollmentOrFail($user->id, $lesson);
+
+        if (! $enrollment) {
+            return response()->json(['error' => 'Преподаватель не может проходить тест.'], 403);
+        }
 
         $this->assertLessonOpen($enrollment, $lesson);
 
@@ -84,7 +95,7 @@ class LessonProgressController extends Controller
         }
 
         $validated = $request->validate([
-            'answers' => ['required', 'array'], // [question_id => answer_id или массив]
+            'answers' => ['required', 'array'],
         ]);
 
         $correct = 0;
@@ -118,12 +129,19 @@ class LessonProgressController extends Controller
             ['status' => 'in_progress'],
         );
 
+        $status = $passed && ! $lesson->has_essay ? 'completed' : 'in_progress';
+
         $progress->update([
             'test_answers' => $validated['answers'],
             'test_score' => $score,
             'test_passed' => $passed,
-            'status' => $passed && ! $lesson->has_essay ? 'completed' : 'in_progress',
+            'status' => $status,
+            'completed_at' => $status === 'completed' ? now() : $progress->completed_at,
         ]);
+
+        if ($status === 'completed') {
+            $this->maybeCompleteCourse($progress);
+        }
 
         return response()->json([
             'score' => $score,
@@ -152,12 +170,11 @@ class LessonProgressController extends Controller
             'teacher_feedback' => $validated['teacher_feedback'],
             'status' => $validated['status'],
             'checked_at' => now(),
+            'completed_at' => $validated['status'] === 'completed' ? now() : $progress->completed_at,
         ]);
 
-        // Уведомить ученика
         $progress->enrollment->user->notify(new EssayChecked($progress));
 
-        // Если все уроки пройдены — завершить курс
         if ($validated['status'] === 'completed') {
             $this->maybeCompleteCourse($progress);
         }
@@ -166,20 +183,16 @@ class LessonProgressController extends Controller
     }
 
     /**
-     * Завершить курс, если все уроки пройдены.
-     */
-    protected function maybeCompleteCourse(LessonProgress $progress): void
-    {
-        app(CourseCompletionService::class)->maybeComplete($progress);
-    }
-
-    /**
-     * Завершить урок (для уроков без теста и без эссе).
+     * Завершить урок (только для уроков без теста и без эссе; только ученик).
      */
     public function complete(Request $request, CourseLesson $lesson): JsonResponse
     {
         $user = $request->user();
         $enrollment = $this->getEnrollmentOrFail($user->id, $lesson);
+
+        if (! $enrollment) {
+            return response()->json(['error' => 'Преподаватель не может завершать урок.'], 403);
+        }
 
         $this->assertLessonOpen($enrollment, $lesson);
 
@@ -202,16 +215,31 @@ class LessonProgressController extends Controller
             'completed_at' => now(),
         ]);
 
-        if ($progress->status === 'completed') {
-            $this->maybeCompleteCourse($progress);
-        }
+        $this->maybeCompleteCourse($progress);
 
         return response()->json(['status' => 'completed']);
     }
 
-    protected function getEnrollmentOrFail(int $userId, CourseLesson $lesson): CourseEnrollment
+        /**
+     * Завершить курс, если все уроки пройдены.
+     */
+    protected function maybeCompleteCourse(LessonProgress $progress): void
+    {
+        app(CourseCompletionService::class)->maybeComplete($progress);
+    }
+
+    /**
+     * Возвращает enrollment ученика ИЛИ null, если пользователь — преподаватель/админ курса.
+     * Бросает 403, если ни enrollment, ни прав преподавателя нет.
+     */
+    protected function getEnrollmentOrFail(int $userId, CourseLesson $lesson): ?CourseEnrollment
     {
         $courseId = $lesson->topic->course_id;
+        $user = User::find($userId);
+
+        if ($user && $this->canManageCourse($user, $courseId)) {
+            return null; // доступ без записи
+        }
 
         $enrollment = CourseEnrollment::where('course_id', $courseId)
             ->where('user_id', $userId)
@@ -226,8 +254,28 @@ class LessonProgressController extends Controller
     }
 
     /**
-     * Проверка последовательного доступа:
-     * первый урок открыт, остальные — только если все предыдущие пройдены.
+     * Может ли пользователь управлять курсом (преподаватель/админ).
+     */
+    protected function canManageCourse(User $user, int $courseId): bool
+    {
+        if ($user->hasRole('super_admin')) {
+            return true;
+        }
+
+        if (! $user->hasAnyRole(['teacher', 'redactorCourse'])) {
+            return false;
+        }
+
+        return Course::whereKey($courseId)
+            ->where(function ($q) use ($user) {
+                $q->where('created_by', $user->id)
+                    ->orWhereHas('topics.lessons.teachers', fn ($t) => $t->where('users.id', $user->id));
+            })
+            ->exists();
+    }
+
+    /**
+     * Проверка последовательного доступа для ученика.
      */
     protected function assertLessonOpen(CourseEnrollment $enrollment, CourseLesson $lesson): void
     {
@@ -243,7 +291,7 @@ class LessonProgressController extends Controller
 
         if ($index === 0 || $index === false) {
             return;
-        } // первый урок открыт
+        }
 
         for ($i = 0; $i < $index; $i++) {
             $prev = $allLessons[$i];

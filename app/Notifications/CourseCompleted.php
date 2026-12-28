@@ -38,16 +38,18 @@ class CourseCompleted extends Notification
         ];
     }
 
-    public function toMail($notifiable): MailMessage
+    public function toMail(object $notifiable): MailMessage
     {
-        $course = $this->certificate->course;
-        $url = $this->certificate->getVerificationUrl();
+        $frontend = rtrim(config('app.frontend_url', config('app.url')), '/');
+        $url = "{$frontend}/dashboard/certificates";
 
         return (new MailMessage)
-            ->subject("Курс завершён: {$course->title}")
-            ->line("Поздравляем! Вы успешно завершили курс «{$course->title}».")
+            ->subject("Курс завершён: {$this->certificate->course->title}")
+            ->greeting('Здравствуйте!')
+            ->line("Поздравляем! Вы успешно завершили курс «{$this->certificate->course->title}».")
             ->line('Сертификат доступен в вашем личном кабинете.')
-            ->action('Проверить сертификат', $url);
+            ->action('Проверить сертификат', $url)
+            ->salutation('С уважением, Церковь Слово Истины');
     }
 
     public function toWebPush($notifiable, $notification)

@@ -75,7 +75,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     public function hasExtendedProfile(): bool
     {
         return $this->consent_pd && (
-            $this->last_name || $this->phone || $this->city || $this->church_name
+            $this->last_name || $this->phone || $this->city || $this->church_name || $this->birth_date || $this->gender || $this->marital_status || $this->avatar_path
         );
     }
 

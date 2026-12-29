@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\LessonResource;
+use App\Models\Certificate;
 use App\Models\Course;
 use App\Models\CourseEnrollment;
 use App\Models\CourseLesson;
@@ -19,8 +20,6 @@ class LessonProgressController extends Controller
 {
     /**
      * Получить урок.
-     * Ученик — с проверкой последовательного доступа.
-     * Преподаватель/админ — без enrollment и без проверки последовательности.
      */
     public function show(Request $request, CourseLesson $lesson): LessonResource
     {
@@ -139,14 +138,17 @@ class LessonProgressController extends Controller
             'completed_at' => $status === 'completed' ? now() : $progress->completed_at,
         ]);
 
+        $certificate = null;
         if ($status === 'completed') {
-            $this->maybeCompleteCourse($progress);
+            $certificate = $this->maybeCompleteCourse($progress);
         }
 
         return response()->json([
             'score' => $score,
             'passed' => $passed,
             'status' => $progress->status,
+            'course_completed' => $certificate !== null,
+            'certificate_uuid' => $certificate?->certificate_uuid,
         ]);
     }
 
@@ -175,11 +177,16 @@ class LessonProgressController extends Controller
 
         $progress->enrollment->user->notify(new EssayChecked($progress));
 
+        $certificate = null;
         if ($validated['status'] === 'completed') {
-            $this->maybeCompleteCourse($progress);
+            $certificate = $this->maybeCompleteCourse($progress);
         }
 
-        return response()->json(['status' => $progress->status]);
+        return response()->json([
+            'status' => $progress->status,
+            'course_completed' => $certificate !== null,
+            'certificate_uuid' => $certificate?->certificate_uuid,
+        ]);
     }
 
     /**
@@ -215,30 +222,31 @@ class LessonProgressController extends Controller
             'completed_at' => now(),
         ]);
 
-        $this->maybeCompleteCourse($progress);
+        $certificate = $this->maybeCompleteCourse($progress);
 
-        return response()->json(['status' => 'completed']);
-    }
-
-        /**
-     * Завершить курс, если все уроки пройдены.
-     */
-    protected function maybeCompleteCourse(LessonProgress $progress): void
-    {
-        app(CourseCompletionService::class)->maybeComplete($progress);
+        return response()->json([
+            'status' => 'completed',
+            'course_completed' => $certificate !== null,
+            'certificate_uuid' => $certificate?->certificate_uuid,
+        ]);
     }
 
     /**
-     * Возвращает enrollment ученика ИЛИ null, если пользователь — преподаватель/админ курса.
-     * Бросает 403, если ни enrollment, ни прав преподавателя нет.
+     * Завершить курс, если все уроки пройдены.
+     * Возвращает сертификат, если курс завершён (или уже был завершён).
      */
+    protected function maybeCompleteCourse(LessonProgress $progress): ?Certificate
+    {
+        return app(CourseCompletionService::class)->maybeComplete($progress);
+    }
+
     protected function getEnrollmentOrFail(int $userId, CourseLesson $lesson): ?CourseEnrollment
     {
         $courseId = $lesson->topic->course_id;
         $user = User::find($userId);
 
         if ($user && $this->canManageCourse($user, $courseId)) {
-            return null; // доступ без записи
+            return null;
         }
 
         $enrollment = CourseEnrollment::where('course_id', $courseId)
@@ -253,9 +261,6 @@ class LessonProgressController extends Controller
         return $enrollment;
     }
 
-    /**
-     * Может ли пользователь управлять курсом (преподаватель/админ).
-     */
     protected function canManageCourse(User $user, int $courseId): bool
     {
         if ($user->hasRole('super_admin')) {
@@ -274,9 +279,6 @@ class LessonProgressController extends Controller
             ->exists();
     }
 
-    /**
-     * Проверка последовательного доступа для ученика.
-     */
     protected function assertLessonOpen(CourseEnrollment $enrollment, CourseLesson $lesson): void
     {
         $allLessons = $enrollment->course->topics()

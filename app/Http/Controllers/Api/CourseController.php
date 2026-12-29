@@ -79,6 +79,12 @@ class CourseController extends Controller
             ]);
         }
 
+        if (! $user->hasExtendedProfile()) {
+            return response()->json([
+                'message' => 'Заполните все обязательные поля анкеты (включая фото), чтобы подать заявку.',
+            ], 422);
+        }
+
         $existing = CourseEnrollment::where('course_id', $course->id)
             ->where('user_id', $user->id)
             ->first();

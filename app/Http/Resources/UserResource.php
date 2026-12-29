@@ -39,6 +39,7 @@ class UserResource extends JsonResource
             'about' => $this->about,
             'marital_status' => $this->marital_status,
             'gender' => $this->gender,
+            'avatar_path' => $this->avatar_path,
             'avatar_url' => $this->avatar_url,
             'consent_pd' => $this->consent_pd,
             'can_upload_avatar' => $this->can_upload_avatar,
